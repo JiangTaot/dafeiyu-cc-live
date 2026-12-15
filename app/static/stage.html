@@ -462,6 +462,10 @@
         }
       }
 
+      const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+
       const cellsHtml = chart.palaces.map((p) => {
         const pos = ZW_POS[p.zhi] || [1, 1];
         const cls = ['zw-cell'];
@@ -470,15 +474,15 @@
 
         const majors = (p.major_stars || []).map((s) => {
           const h = starToHua[s.name];
-          const hHtml = h ? `<span class="zw-hua ${h[1]}">${h[0]}</span>` : '';
+          const hHtml = h ? `<span class="zw-hua ${escHtml(h[1])}">${escHtml(h[0])}</span>` : '';
           const b = shortBright(s.brightness);
-          const bHtml = b ? `<span class="zw-bright">${b}</span>` : '';
+          const bHtml = b ? `<span class="zw-bright">${escHtml(b)}</span>` : '';
           const col = ZIWEI_SERIES.has(s.name) ? '#fde047' : '#93c5fd';
-          return `<span class="zw-major" style="color:${col};">${s.name}${bHtml}${hHtml}</span>`;
+          return `<span class="zw-major" style="color:${col};">${escHtml(s.name)}${bHtml}${hHtml}</span>`;
         });
         if (!majors.length && (p.borrowed_stars || []).length) {
           (p.borrowed_stars || []).slice(0, 2).forEach((s) => {
-            majors.push(`<span class="zw-minor">借${s.name}</span>`);
+            majors.push(`<span class="zw-minor">借${escHtml(s.name)}</span>`);
           });
         }
         const minors = (p.minor_stars || [])
@@ -486,18 +490,18 @@
           .slice(0, 3)
           .map((s) => {
             const h = starToHua[s.name];
-            const hHtml = h ? `<span class="zw-hua ${h[1]}">${h[0]}</span>` : '';
+            const hHtml = h ? `<span class="zw-hua ${escHtml(h[1])}">${escHtml(h[0])}</span>` : '';
             const c = s.category === '煞' ? 'sha' : 'ji';
-            return `<span class="zw-minor ${c}">${s.name}${hHtml}</span>`;
+            return `<span class="zw-minor ${c}">${escHtml(s.name)}${hHtml}</span>`;
           });
-        const dx = p.da_xian ? `${p.da_xian.start}-${p.da_xian.end}` : '';
+        const dx = p.da_xian ? `${escHtml(p.da_xian.start)}-${escHtml(p.da_xian.end)}` : '';
         const badges = [
           p.is_ming ? '<span class="zw-badge">命</span>' : '',
           p.is_shen ? '<span class="zw-badge" style="background:#0284c7">身</span>' : '',
         ].join('');
 
         return `<div class="${cls.join(' ')}" style="grid-column:${pos[0]};grid-row:${pos[1]};">
-          <div class="zw-head"><span class="zw-pname">${p.name || ''}</span><span class="zw-gz">${p.gan || ''}${p.zhi || ''}</span></div>
+          <div class="zw-head"><span class="zw-pname">${escHtml(p.name)}</span><span class="zw-gz">${escHtml(p.gan)}${escHtml(p.zhi)}</span></div>
           <div class="zw-stars">${majors.join('')}${minors.join('')}</div>
           <div class="zw-foot"><span>${dx}</span><span>${badges}</span></div>
         </div>`;
@@ -505,20 +509,20 @@
 
       const sihuaHtml = Object.entries(sihua).map(([k, v]) => {
         const hm = ZW_HUA_MAP[k] || [k, 'lu'];
-        return `<span><span class="zw-hua ${hm[1]}">${hm[0]}</span>${v}</span>`;
+        return `<span><span class="zw-hua ${escHtml(hm[1])}">${escHtml(hm[0])}</span>${escHtml(v)}</span>`;
       }).join('');
 
       const centerHtml = `<div class="zw-center">
         <div class="zw-title">✨ 传统文化星象图鉴</div>
-        <div class="zw-user">${zw.user || '观众'} · ${zw.dimension || '格局总评'}</div>
-        <div class="zw-meta">${summary.birth_str || ''}<br/>${summary.lunar_str || ''}<br/><b>${summary.wuxing_ju || ''}</b> · 命宫 ${summary.ming_stars || ''}</div>
+        <div class="zw-user">${escHtml(zw.user || '观众')} · ${escHtml(zw.dimension || '格局总评')}</div>
+        <div class="zw-meta">${escHtml(summary.birth_str)}<br/>${escHtml(summary.lunar_str)}<br/><b>${escHtml(summary.wuxing_ju)}</b> · 命宫 ${escHtml(summary.ming_stars)}</div>
         <div class="zw-sihua-row">${sihuaHtml}</div>
       </div>`;
 
       ziweiGrid.innerHTML = cellsHtml + centerHtml;
       const interpText = (zw.site_interpretation || '').trim().replace(/^>\s*/gm, '');
       if (interpText) {
-        ziweiInterp.innerHTML = `<b>📜 性格与趋势参考：</b>${interpText.replace(/</g, '&lt;')}`;
+        ziweiInterp.innerHTML = `<b>📜 性格与趋势参考：</b>${escHtml(interpText)}`;
         ziweiInterp.style.display = 'block';
         ziweiInterp.scrollTop = 0;
       } else {

@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from collections import deque
 from pathlib import Path
-from typing import Any, Deque, Dict, Set
+from typing import Any, Deque, Dict, Optional, Set, Tuple
 
 from aiohttp import WSMsgType, web
 
@@ -32,6 +33,60 @@ PET_ASSETS_DIR = ROOT_DIR / "pet_assets"
 AUDIO_DIR = ROOT_DIR / "app" / "audio_cache"
 LOGS_DIR = ROOT_DIR / "logs"
 CONFIG_PATH = Path(__file__).resolve().parent / "config.json"
+
+ALLOWED_HOSTS = {"127.0.0.1:8788", "localhost:8788"}
+ALLOWED_ORIGINS = {"http://127.0.0.1:8788", "http://localhost:8788"}
+MAX_USER_LEN = 32
+MAX_TEXT_LEN = 160
+MAX_QUEUE_SIZE = 12
+BILI_USER_COOLDOWN_SEC = 5.0
+_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def sanitize_text(raw: Any, max_len: int) -> str:
+    s = _CTRL_RE.sub(" ", str(raw or "")).strip()
+    if len(s) > max_len:
+        s = s[:max_len]
+    return s
+
+
+async def parse_json_body(req: web.Request) -> Tuple[Optional[Dict[str, Any]], Optional[web.Response]]:
+    try:
+        data = await req.json()
+        if not isinstance(data, dict):
+            return None, web.json_response({"ok": False, "error": "请求体必须是 JSON 对象"}, status=400)
+        return data, None
+    except Exception:
+        return None, web.json_response({"ok": False, "error": "无效的 JSON 请求体"}, status=400)
+
+
+@web.middleware
+async def security_middleware(req: web.Request, handler):
+    # 1. Host header allowlist (mitigates DNS Rebinding)
+    host = (req.headers.get("Host") or "").lower().strip()
+    if host and host not in ALLOWED_HOSTS:
+        return web.json_response({"ok": False, "error": "Forbidden host"}, status=403)
+
+    # 2. Origin check for state-changing requests and WebSocket (mitigates CSRF / CSWSH)
+    origin = (req.headers.get("Origin") or "").rstrip("/").lower()
+    if req.path == "/ws" or req.method not in ("GET", "HEAD", "OPTIONS"):
+        if origin and origin not in ALLOWED_ORIGINS:
+            return web.json_response({"ok": False, "error": "Forbidden origin"}, status=403)
+        # Block cross-site simple-form POSTs to /api/* (require JSON or same-origin)
+        if req.path.startswith("/api/") and req.method == "POST":
+            ctype = (req.headers.get("Content-Type") or "").lower()
+            sec_fetch_site = (req.headers.get("Sec-Fetch-Site") or "").lower()
+            if sec_fetch_site and sec_fetch_site not in ("same-origin", "none"):
+                return web.json_response({"ok": False, "error": "Cross-site request blocked"}, status=403)
+            if req.can_read_body and ctype and "application/json" not in ctype:
+                return web.json_response({"ok": False, "error": "Content-Type must be application/json"}, status=415)
+
+    resp = await handler(req)
+    # 3. Security headers (SAMEORIGIN allows /admin iframe to embed /)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    return resp
 
 
 def load_config() -> Dict[str, Any]:
@@ -63,6 +118,9 @@ class LiveAppState:
         self.ziwei_enabled: bool = True
         self.ziwei_cooldown_sec: int = 180  # default 3 min anti-spam CD
         self.last_ziwei_ts: float = 0.0
+        # Per-user anti-spam tracking for Bilibili danmu
+        self._user_last_ts: Dict[str, float] = {}
+        self._recent_danmu: Deque[Tuple[float, str]] = deque(maxlen=20)
 
     def _load_today_logs(self) -> None:
         jsonl_path = LOGS_DIR / f"chat_{time.strftime('%Y-%m-%d')}.jsonl"
@@ -77,7 +135,24 @@ class LiveAppState:
             print(f"[Logs] Load today logs error: {e}")
 
     async def on_bili_event(self, kind: str, user: str, text: str) -> None:
-        # Drop old queued items if queue grows too large during spam
+        user = sanitize_text(user, MAX_USER_LEN) or "B站观众"
+        text = sanitize_text(text, MAX_TEXT_LEN)
+        if not text:
+            return
+        now = time.time()
+        if kind == "danmu":
+            # Per-user rate limit & short-window duplicate suppression
+            last_ts = self._user_last_ts.get(user, 0.0)
+            if now - last_ts < BILI_USER_COOLDOWN_SEC:
+                return
+            if any(now - ts < 10.0 and msg == text for ts, msg in self._recent_danmu):
+                return
+            self._user_last_ts[user] = now
+            if len(self._user_last_ts) > 500:
+                cutoff = now - 60.0
+                self._user_last_ts = {u: t for u, t in self._user_last_ts.items() if t >= cutoff}
+            self._recent_danmu.append((now, text))
+        # Drop queued items if queue grows too large during spam
         if self.queue.qsize() >= 4:
             return
         await self.queue.put({"kind": kind, "user": user, "text": text})
@@ -329,7 +404,10 @@ def pick_action_state(kind: str, danmu: str, reply: str) -> str:
 
 
 def build_app() -> web.Application:
-    app = web.Application()
+    app = web.Application(
+        middlewares=[security_middleware],
+        client_max_size=64 * 1024,  # 64 KB max request body
+    )
     state = LiveAppState()
     app["live"] = state
 
@@ -367,8 +445,11 @@ def build_app() -> web.Application:
         try:
             async for msg in ws:
                 if msg.type == WSMsgType.TEXT:
-                    data = json.loads(msg.data)
-                    if data.get("type") == "playback_done":
+                    try:
+                        data = json.loads(msg.data)
+                    except Exception:
+                        continue
+                    if isinstance(data, dict) and data.get("type") == "playback_done":
                         state.current_state = "idle"
                         await state.broadcast({"type": "state", "state": "idle"})
         finally:
@@ -376,24 +457,36 @@ def build_app() -> web.Application:
         return ws
 
     async def api_danmu(req: web.Request) -> web.Response:
-        data = await req.json()
-        user = str(data.get("user") or "热心观众").strip()
-        text = str(data.get("text") or "").strip()
+        data, err = await parse_json_body(req)
+        if err:
+            return err
+        user = sanitize_text(data.get("user") or "热心观众", MAX_USER_LEN) or "热心观众"
+        text = sanitize_text(data.get("text"), MAX_TEXT_LEN)
         if not text:
             return web.json_response({"ok": False, "error": "弹幕内容不能为空"}, status=400)
+        if state.queue.qsize() >= MAX_QUEUE_SIZE:
+            return web.json_response({"ok": False, "error": "播报队列已满，请稍后再试"}, status=429)
         await state.queue.put({"kind": "danmu", "user": user, "text": text})
         return web.json_response({"ok": True})
 
     async def api_event(req: web.Request) -> web.Response:
-        data = await req.json()
-        kind = str(data.get("kind") or "gift")
-        user = str(data.get("user") or "神秘老板").strip()
-        text = str(data.get("text") or "豪华披萨").strip()
+        data, err = await parse_json_body(req)
+        if err:
+            return err
+        kind = str(data.get("kind") or "gift").strip()
+        if kind not in ("gift", "like", "danmu"):
+            return web.json_response({"ok": False, "error": "不支持的事件类型"}, status=400)
+        user = sanitize_text(data.get("user") or "神秘老板", MAX_USER_LEN) or "神秘老板"
+        text = sanitize_text(data.get("text") or "豪华披萨", MAX_TEXT_LEN) or "豪华披萨"
+        if state.queue.qsize() >= MAX_QUEUE_SIZE:
+            return web.json_response({"ok": False, "error": "播报队列已满，请稍后再试"}, status=429)
         await state.queue.put({"kind": kind, "user": user, "text": text})
         return web.json_response({"ok": True})
 
     async def api_set_state(req: web.Request) -> web.Response:
-        data = await req.json()
+        data, err = await parse_json_body(req)
+        if err:
+            return err
         s = data.get("state", "idle")
         if s not in (
             "idle", "talk", "happy", "run", "run_left", "run_right",
@@ -407,7 +500,9 @@ def build_app() -> web.Application:
         return web.json_response({"ok": True, "state": s})
 
     async def api_roam(req: web.Request) -> web.Response:
-        data = await req.json()
+        data, err = await parse_json_body(req)
+        if err:
+            return err
         enabled = bool(data.get("enabled", True))
         await state.broadcast({"type": "roam", "enabled": enabled})
         return web.json_response({"ok": True, "enabled": enabled})
@@ -433,9 +528,11 @@ def build_app() -> web.Application:
         )
 
     async def api_bili_connect(req: web.Request) -> web.Response:
-        data = await req.json()
+        data, err = await parse_json_body(req)
+        if err:
+            return err
         raw = str(data.get("room_id") or "").strip()
-        if not raw.isdigit():
+        if not raw.isdigit() or len(raw) > 15:
             return web.json_response({"ok": False, "error": "请输入纯数字 B站房间号"}, status=400)
         rid = int(raw)
         save_config({"bili_room_id": rid, "auto_connect": True})
@@ -450,7 +547,9 @@ def build_app() -> web.Application:
         return web.json_response({"ok": True})
 
     async def api_settings(req: web.Request) -> web.Response:
-        data = await req.json()
+        data, err = await parse_json_body(req)
+        if err:
+            return err
         if "llm_provider" in data and data["llm_provider"] in ("deepseek", "ollama"):
             state.brain.provider = data["llm_provider"]
         if "tts_engine" in data and data["tts_engine"] in ("auto", "qwen3_tts", "edge_tts"):
@@ -467,11 +566,15 @@ def build_app() -> web.Application:
         return web.json_response({"ok": True, "records": state.ziwei_log.list_recent(30)})
 
     async def api_ziwei_feedback(req: web.Request) -> web.Response:
-        data = await req.json()
-        chart_id = str(data.get("chart_id") or "").strip()
-        user = str(data.get("user") or "观众").strip()
-        feedback = str(data.get("feedback") or "").strip()
+        data, err = await parse_json_body(req)
+        if err:
+            return err
+        chart_id = sanitize_text(data.get("chart_id"), 64)
+        user = sanitize_text(data.get("user") or "观众", MAX_USER_LEN) or "观众"
+        feedback = sanitize_text(data.get("feedback"), MAX_TEXT_LEN)
         sentiment = str(data.get("sentiment") or "neutral").strip()
+        if sentiment not in ("positive", "negative", "neutral"):
+            sentiment = "neutral"
         if not chart_id or not feedback:
             return web.json_response({"ok": False, "error": "缺少 chart_id 或反馈内容"}, status=400)
         fb = state.ziwei_log.log_feedback(
@@ -484,13 +587,18 @@ def build_app() -> web.Application:
         return web.json_response({"ok": True})
 
     async def api_ziwei_settings(req: web.Request) -> web.Response:
-        data = await req.json()
+        data, err = await parse_json_body(req)
+        if err:
+            return err
         if "enabled" in data:
             state.ziwei_enabled = bool(data["enabled"])
             if not state.ziwei_enabled:
                 await state.broadcast({"type": "ziwei_clear"})
         if "cooldown_sec" in data:
-            cd = int(data["cooldown_sec"])
+            try:
+                cd = int(data["cooldown_sec"])
+            except (TypeError, ValueError):
+                return web.json_response({"ok": False, "error": "冷却时间必须为整数"}, status=400)
             state.ziwei_cooldown_sec = max(0, min(3600, cd))
         return web.json_response(
             {

@@ -329,8 +329,8 @@
         const box = document.getElementById('logsBox');
         box.innerHTML = d.logs.map(item => `
           <div class="log-item">
-            <div><span class="badge">${item.time}</span><b>${item.user}</b>: ${item.text}</div>
-            <div style="color:#a3e635; margin-top:4px;">C.C. (${item.tts}): ${item.reply}</div>
+            <div><span class="badge">${escHtml(item.time)}</span><b>${escHtml(item.user)}</b>: ${escHtml(item.text)}</div>
+            <div style="color:#a3e635; margin-top:4px;">C.C. (${escHtml(item.tts)}): ${escHtml(item.reply)}</div>
           </div>
         `).join('');
       } catch (e) {}
@@ -398,13 +398,19 @@
             <div><span class="badge">${escHtml(r.time)}</span><b>${u}</b> · ${escHtml(r.birth_str)} · <span style="color:#d8b4fe;">${escHtml(r.wuxing_ju)} / ${escHtml(r.ming_stars)}</span></div>
             <div style="color:#a3e635; margin-top:4px;">C.C.：${escHtml(r.cc_reply)}</div>
             <div style="margin-top:6px; display:flex; gap:6px;">
-              <button class="ghost" style="padding:3px 8px; font-size:12px;" onclick="markZiweiFeedback('${cid}','${u}','positive','手动标记：反馈准')">👍 记为准确</button>
-              <button class="ghost" style="padding:3px 8px; font-size:12px;" onclick="markZiweiFeedback('${cid}','${u}','negative','手动标记：反馈不准')">👎 记为不准</button>
+              <button class="ghost zw-fb-btn" style="padding:3px 8px; font-size:12px;" data-cid="${cid}" data-user="${u}" data-sentiment="positive" data-text="手动标记：反馈准">👍 记为准确</button>
+              <button class="ghost zw-fb-btn" style="padding:3px 8px; font-size:12px;" data-cid="${cid}" data-user="${u}" data-sentiment="negative" data-text="手动标记：反馈不准">👎 记为不准</button>
             </div>
           </div>`;
         }).join('');
       } catch (e) {}
     }
+
+    document.getElementById('ziweiLogsBox').addEventListener('click', (e) => {
+      const btn = e.target.closest('.zw-fb-btn');
+      if (!btn) return;
+      markZiweiFeedback(btn.dataset.cid, btn.dataset.user, btn.dataset.sentiment, btn.dataset.text);
+    });
 
     refreshStatus();
     refreshZiweiLogs();

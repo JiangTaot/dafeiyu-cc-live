@@ -61,12 +61,22 @@ class VoiceSynthesizer:
                 ) as resp:
                     if resp.status == 200:
                         data = await resp.json()
-                        src_wav = Path(data.get("path", ""))
-                        if src_wav.exists():
-                            dst_name = f"tts_{ts}.wav"
-                            shutil.copy2(src_wav, self.audio_dir / dst_name)
-                            self._cleanup_old()
-                            return dst_name
+                        raw_path = str(data.get("path") or "").strip()
+                        src_wav = Path(raw_path) if raw_path else None
+                        if (
+                            src_wav
+                            and src_wav.is_file()
+                            and src_wav.suffix.lower() in (".wav", ".mp3", ".ogg")
+                            and 0 < src_wav.stat().st_size <= 20 * 1024 * 1024
+                        ):
+                            head = src_wav.read_bytes()[:4]
+                            if head in (b"RIFF", b"OggS") or head[:3] == b"ID3" or head[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+                                dst_name = f"tts_{ts}{src_wav.suffix.lower()}"
+                                dst_path = self.audio_dir / dst_name
+                                if src_wav.resolve() != dst_path.resolve():
+                                    shutil.copy2(src_wav, dst_path)
+                                self._cleanup_old()
+                                return dst_name
         except Exception:
             pass
         return ""
