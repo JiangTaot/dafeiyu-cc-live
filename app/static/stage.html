@@ -1,0 +1,878 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>C.C. 直播舞台（OBS 透明源）</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+      font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    }
+    .stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .pet-mover {
+      position: relative;
+      height: min(48vh, 32vw);
+      aspect-ratio: 16 / 9;
+      z-index: 10;
+      transform-origin: center bottom;
+      will-change: transform;
+    }
+    .pet-layer {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      animation: gentleFloat 4.2s ease-in-out infinite;
+    }
+    @keyframes gentleFloat {
+      0%, 100% { transform: translateY(0px) rotate(0deg); }
+      50% { transform: translateY(-6px) rotate(0.4deg); }
+    }
+    .pet-video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      object-position: center bottom;
+      opacity: 0;
+      transition: opacity 0.18s ease;
+      pointer-events: none;
+    }
+    .pet-video.active {
+      opacity: 1;
+    }
+    .bubble-wrap {
+      position: absolute;
+      bottom: 40%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(460px, 68vw);
+      max-width: calc(100vw - 24px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      pointer-events: none;
+      opacity: 0;
+      z-index: 30;
+      transition: opacity 0.25s ease, transform 0.5s ease, bottom 0.35s ease;
+    }
+    .bubble-wrap.show {
+      opacity: 1;
+    }
+    .bubble-wrap.compact {
+      top: auto;
+      left: calc(68% + 8px);
+      right: 16px;
+      width: auto;
+      max-width: none;
+      max-height: 62vh;
+      align-items: stretch;
+      transform: none !important;
+    }
+    .bubble-wrap.compact .danmu-tag {
+      font-size: clamp(9px, 0.95vw, 12.5px);
+      padding: clamp(3px, 0.4vw, 5px) clamp(7px, 0.8vw, 11px);
+      border-radius: 10px;
+      text-align: left;
+    }
+    .bubble-wrap.compact .reply-box {
+      padding: clamp(6px, 0.75vw, 11px) clamp(8px, 0.95vw, 14px);
+      font-size: clamp(10px, 1.1vw, 15px);
+      line-height: 1.45;
+      text-align: left;
+      border-radius: 14px;
+    }
+    .danmu-tag {
+      background: rgba(15, 23, 42, 0.84);
+      color: #a5f3fc;
+      padding: clamp(3px, 0.5vw, 5px) clamp(9px, 1.2vw, 14px);
+      border-radius: 999px;
+      font-size: clamp(9.5px, 1.15vw, 13px);
+      border: 1px solid rgba(165, 243, 252, 0.3);
+      backdrop-filter: blur(8px);
+      box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+      max-width: 100%;
+      text-align: center;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+    .danmu-tag.gift {
+      color: #fde047;
+      border-color: rgba(250, 204, 21, 0.5);
+    }
+    .danmu-tag.ziwei {
+      color: #e9d5ff;
+      border-color: rgba(168, 85, 247, 0.65);
+      background: rgba(30, 18, 54, 0.88);
+    }
+    .ziwei-panel {
+      position: absolute;
+      left: 16px;
+      top: 16px;
+      bottom: 16px;
+      width: calc(68% - 24px);
+      display: flex;
+      flex-direction: column;
+      background: rgba(13, 17, 30, 0.93);
+      border: 2px solid rgba(168, 85, 247, 0.65);
+      border-radius: clamp(10px, 1.4vw, 18px);
+      padding: clamp(6px, 0.9vw, 14px);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6), inset 0 0 28px rgba(139, 92, 246, 0.14);
+      backdrop-filter: blur(12px);
+      color: #f1f5f9;
+      z-index: 24;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateX(-32px) scale(0.96);
+      transition: opacity 0.35s ease, transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .ziwei-panel.show {
+      opacity: 1;
+      transform: translateX(0) scale(1);
+    }
+    .zw-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-rows: repeat(4, minmax(0, 1fr));
+      gap: clamp(3px, 0.45vw, 6px);
+    }
+    .zw-cell {
+      background: rgba(30, 36, 58, 0.82);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: clamp(4px, 0.55vw, 8px);
+      padding: clamp(3px, 0.5vw, 8px);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+      min-width: 0;
+      min-height: 0;
+    }
+    .zw-cell.is-ming {
+      border-color: rgba(192, 132, 252, 0.98);
+      background: rgba(76, 29, 149, 0.48);
+      box-shadow: inset 0 0 12px rgba(192, 132, 252, 0.28);
+    }
+    .zw-cell.is-trine {
+      border-color: rgba(168, 85, 247, 0.55);
+      background: rgba(59, 34, 105, 0.30);
+    }
+    .zw-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 3px;
+      font-size: clamp(9.5px, 1.3vw, 17px);
+      line-height: 1.15;
+    }
+    .zw-pname { font-weight: 700; color: #f1f5f9; white-space: nowrap; }
+    .zw-cell.is-ming .zw-pname { color: #f5d0fe; }
+    .zw-gz { color: #94a3b8; font-size: clamp(8px, 1.05vw, 14px); white-space: nowrap; }
+    .zw-stars {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2px 5px;
+      margin: 2px 0;
+      line-height: 1.2;
+    }
+    .zw-major {
+      color: #fde047;
+      font-weight: 700;
+      font-size: clamp(10.5px, 1.5vw, 20px);
+    }
+    .zw-minor {
+      color: #cbd5e1;
+      font-size: clamp(8.5px, 1.1vw, 14px);
+    }
+    .zw-minor.sha { color: #fca5a5; }
+    .zw-minor.ji { color: #86efac; }
+    .zw-hua {
+      display: inline-block;
+      font-size: clamp(7.5px, 0.95vw, 12.5px);
+      padding: 0 3px;
+      border-radius: 3px;
+      font-weight: 700;
+      margin-left: 2px;
+      vertical-align: middle;
+    }
+    .zw-hua.lu { background: #15803d; color: #fff; }
+    .zw-hua.quan { background: #7e22ce; color: #fff; }
+    .zw-hua.ke { background: #1d4ed8; color: #fff; }
+    .zw-hua.ji { background: #dc2626; color: #fff; }
+    .zw-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: clamp(7.5px, 0.95vw, 12.5px);
+      color: #94a3b8;
+    }
+    .zw-badge {
+      font-size: clamp(7.5px, 0.92vw, 12px);
+      padding: 1px 4px;
+      border-radius: 3px;
+      background: #9333ea;
+      color: #fff;
+      font-weight: 700;
+    }
+    .zw-center {
+      grid-column: 2 / 4;
+      grid-row: 2 / 4;
+      background: radial-gradient(circle at center, rgba(88, 28, 135, 0.42) 0%, rgba(15, 23, 42, 0.88) 100%);
+      border: 1px solid rgba(168, 85, 247, 0.48);
+      border-radius: clamp(6px, 0.9vw, 12px);
+      padding: clamp(6px, 1.1vw, 16px);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      gap: clamp(3px, 0.55vw, 8px);
+    }
+    .zw-title {
+      font-size: clamp(11.5px, 1.65vw, 22px);
+      font-weight: 700;
+      color: #e9d5ff;
+      letter-spacing: 0.5px;
+    }
+    .zw-user {
+      font-size: clamp(10.5px, 1.4vw, 19px);
+      color: #a3e635;
+      font-weight: 700;
+    }
+    .zw-meta {
+      font-size: clamp(9px, 1.18vw, 15.5px);
+      color: #cbd5e1;
+      line-height: 1.42;
+    }
+    .zw-sihua-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 4px 8px;
+      font-size: clamp(8.5px, 1.1vw, 14.5px);
+      color: #f1f5f9;
+    }
+    .zw-bright {
+      font-size: clamp(7.5px, 0.92vw, 12px);
+      color: #94a3b8;
+      margin-left: 1px;
+    }
+    .zw-interp {
+      flex-shrink: 0;
+      margin-top: clamp(5px, 0.65vw, 10px);
+      padding: clamp(6px, 0.8vw, 11px) clamp(9px, 1.1vw, 14px);
+      background: rgba(30, 24, 52, 0.92);
+      border: 1px solid rgba(168, 85, 247, 0.48);
+      border-radius: clamp(6px, 0.8vw, 10px);
+      font-size: clamp(9px, 1.05vw, 14px);
+      line-height: 1.48;
+      color: #f1f5f9;
+      max-height: 27vh;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .zw-interp::-webkit-scrollbar { width: 4px; }
+    .zw-interp::-webkit-scrollbar-thumb { background: rgba(168, 85, 247, 0.5); border-radius: 4px; }
+    .zw-interp b { color: #d8b4fe; }
+    .zw-disclaimer {
+      flex-shrink: 0;
+      margin-top: 4px;
+      text-align: center;
+      font-size: clamp(8px, 0.85vw, 11px);
+      color: rgba(148, 163, 184, 0.85);
+      letter-spacing: 0.4px;
+    }
+    .reply-box {
+      background: rgba(255, 255, 255, 0.94);
+      color: #1e293b;
+      padding: clamp(6px, 1vw, 11px) clamp(10px, 1.5vw, 18px);
+      border-radius: clamp(12px, 1.6vw, 16px);
+      font-size: clamp(10.5px, 1.45vw, 16px);
+      font-weight: 600;
+      line-height: 1.45;
+      border: 2px solid #84cc16;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+      text-align: center;
+      max-width: 100%;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+    .audio-hint {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      background: rgba(220, 38, 38, 0.85);
+      color: #fff;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      cursor: pointer;
+      display: none;
+      z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <div class="audio-hint" id="audioHint" onclick="unlockAudio()">🔇 浏览器限制自动播放，点我解锁声音</div>
+  <div class="stage">
+    <div class="bubble-wrap" id="bubbleWrap">
+      <div class="danmu-tag" id="danmuTag"></div>
+      <div class="reply-box" id="replyBox"></div>
+    </div>
+    <div class="ziwei-panel" id="ziweiPanel">
+      <div class="zw-grid" id="ziweiGrid"></div>
+      <div class="zw-interp" id="ziweiInterp" style="display:none;"></div>
+      <div class="zw-disclaimer">✨ 传统文化兴趣展示 · 仅供娱乐参考，请相信科学，不作为现实决策依据</div>
+    </div>
+    <div class="pet-mover" id="petMover">
+      <div class="pet-layer">
+        <img id="v-fallback" class="pet-video active" src="/pet_assets/cc_cutout_rgba.png" alt="C.C." />
+        <video id="v-idle" class="pet-video" src="/pet_assets/cc_idle_alpha.webm?v=5" autoplay loop muted playsinline></video>
+        <video id="v-talk" class="pet-video" src="/pet_assets/cc_talk_alpha.webm?v=4" autoplay loop muted playsinline></video>
+        <video id="v-happy" class="pet-video" src="/pet_assets/cc_happy_alpha.webm?v=4" autoplay loop muted playsinline></video>
+        <video id="v-run-left" class="pet-video" src="/pet_assets/cc_run_left_alpha.webm?v=4" autoplay loop muted playsinline></video>
+        <video id="v-run-right" class="pet-video" src="/pet_assets/cc_run_right_alpha.webm?v=4" autoplay loop muted playsinline></video>
+        <video id="v-pizza" class="pet-video" src="/pet_assets/cc_pizza_alpha.webm?v=4" autoplay loop muted playsinline></video>
+        <video id="v-sigh" class="pet-video" src="/pet_assets/cc_sigh_alpha.webm?v=4" autoplay loop muted playsinline></video>
+        <video id="v-smug" class="pet-video" src="/pet_assets/cc_smug_alpha.webm?v=4" autoplay loop muted playsinline></video>
+        <video id="v-sleepy" class="pet-video" src="/pet_assets/cc_sleepy_alpha.webm?v=5" autoplay loop muted playsinline></video>
+        <video id="v-think" class="pet-video" src="/pet_assets/cc_think_alpha.webm" autoplay loop muted playsinline></video>
+        <video id="v-stretch" class="pet-video" src="/pet_assets/cc_stretch_alpha.webm" autoplay loop muted playsinline></video>
+        <video id="v-lookaround" class="pet-video" src="/pet_assets/cc_lookaround_alpha.webm" autoplay loop muted playsinline></video>
+        <video id="v-tsundere" class="pet-video" src="/pet_assets/cc_tsundere_alpha.webm" autoplay loop muted playsinline></video>
+        <video id="v-shy" class="pet-video" src="/pet_assets/cc_shy_alpha.webm" autoplay loop muted playsinline></video>
+        <video id="v-scared" class="pet-video" src="/pet_assets/cc_scared_alpha.webm" autoplay loop muted playsinline></video>
+        <video id="v-dance" class="pet-video" src="/pet_assets/cc_dance_alpha.webm" autoplay loop muted playsinline></video>
+        <video id="v-wave" class="pet-video" src="/pet_assets/cc_wave_alpha.webm" autoplay loop muted playsinline></video>
+        <video id="v-bow" class="pet-video" src="/pet_assets/cc_bow_alpha.webm" autoplay loop muted playsinline></video>
+        <video id="v-giggle" class="pet-video" src="/pet_assets/cc_giggle_alpha.webm" autoplay loop muted playsinline></video>
+        <video id="v-jump" class="pet-video" src="/pet_assets/cc_jump_alpha.webm" autoplay loop muted playsinline></video>
+        <video id="v-dizzy" class="pet-video" src="/pet_assets/cc_dizzy_alpha.webm" autoplay loop muted playsinline></video>
+        <video id="v-spin" class="pet-video" src="/pet_assets/cc_spin_alpha.webm" autoplay loop muted playsinline></video>
+      </div>
+    </div>
+  </div>
+  <audio id="ttsAudio"></audio>
+
+  <script>
+    const petMover = document.getElementById('petMover');
+    const fallbackImg = document.getElementById('v-fallback');
+    const videos = {
+      idle: document.getElementById('v-idle'),
+      talk: document.getElementById('v-talk'),
+      happy: document.getElementById('v-happy'),
+      run: document.getElementById('v-run-right'),
+      run_left: document.getElementById('v-run-left'),
+      run_right: document.getElementById('v-run-right'),
+      pizza: document.getElementById('v-pizza'),
+      sigh: document.getElementById('v-sigh'),
+      smug: document.getElementById('v-smug'),
+      sleepy: document.getElementById('v-sleepy'),
+      think: document.getElementById('v-think'),
+      stretch: document.getElementById('v-stretch'),
+      lookaround: document.getElementById('v-lookaround'),
+      tsundere: document.getElementById('v-tsundere'),
+      shy: document.getElementById('v-shy'),
+      scared: document.getElementById('v-scared'),
+      dance: document.getElementById('v-dance'),
+      wave: document.getElementById('v-wave'),
+      bow: document.getElementById('v-bow'),
+      giggle: document.getElementById('v-giggle'),
+      jump: document.getElementById('v-jump'),
+      dizzy: document.getElementById('v-dizzy'),
+      spin: document.getElementById('v-spin'),
+    };
+    const bubbleWrap = document.getElementById('bubbleWrap');
+    const danmuTag = document.getElementById('danmuTag');
+    const replyBox = document.getElementById('replyBox');
+    const ziweiPanel = document.getElementById('ziweiPanel');
+    const ziweiGrid = document.getElementById('ziweiGrid');
+    const ziweiInterp = document.getElementById('ziweiInterp');
+    const ttsAudio = document.getElementById('ttsAudio');
+    const audioHint = document.getElementById('audioHint');
+    let ziweiHideTimer = null;
+    let ziweiVisible = false;
+
+    const ZHI_ORDER = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'];
+    const ZW_POS = {
+      '巳': [1, 1], '午': [2, 1], '未': [3, 1], '申': [4, 1],
+      '辰': [1, 2],                              '酉': [4, 2],
+      '卯': [1, 3],                              '戌': [4, 3],
+      '寅': [1, 4], '丑': [2, 4], '子': [3, 4], '亥': [4, 4],
+    };
+    const ZW_HUA_MAP = { '化禄': ['禄', 'lu'], '化权': ['权', 'quan'], '化科': ['科', 'ke'], '化忌': ['忌', 'ji'] };
+    const ZIWEI_SERIES = new Set(['紫微', '天机', '太阳', '武曲', '天同', '廉贞']);
+
+    function shortBright(b) {
+      if (!b) return '';
+      if (b === '得地') return '得';
+      if (b === '不得地') return '不';
+      return b;
+    }
+
+    function showZiweiThinking(user, danmu, dim) {
+      if (isPlaying) return;
+      if (ziweiVisible) hideZiweiChart();
+      stopRoamingNow(false);
+      if (hideTimer) clearTimeout(hideTimer);
+      danmuTag.className = 'danmu-tag ziwei';
+      danmuTag.textContent = `✨ ${user} 趣味星盘体验（${dim || '格局总评'}）：${danmu}`;
+      if (typeTimer) { clearInterval(typeTimer); typeTimer = null; }
+      replyBox.textContent = '正在翻阅传统文化星象图鉴，稍等一下……';
+      bubbleWrap.classList.add('show');
+      setPetState('think');
+    }
+
+    function renderZiweiChart(zw) {
+      if (!zw || !zw.chart || !Array.isArray(zw.chart.palaces)) return;
+      if (ziweiHideTimer) { clearTimeout(ziweiHideTimer); ziweiHideTimer = null; }
+      const chart = zw.chart;
+      const summary = zw.summary || {};
+      const sihua = chart.sihua || {};
+      const starToHua = {};
+      Object.entries(sihua).forEach(([k, star]) => {
+        if (star && ZW_HUA_MAP[k]) starToHua[star] = ZW_HUA_MAP[k];
+      });
+
+      const mingPalace = chart.palaces.find((p) => p.is_ming);
+      const trineZhis = new Set();
+      if (mingPalace) {
+        const idx = ZHI_ORDER.indexOf(mingPalace.zhi);
+        if (idx >= 0) {
+          trineZhis.add(ZHI_ORDER[(idx + 4) % 12]);
+          trineZhis.add(ZHI_ORDER[(idx + 8) % 12]);
+          trineZhis.add(ZHI_ORDER[(idx + 6) % 12]);
+        }
+      }
+
+      const cellsHtml = chart.palaces.map((p) => {
+        const pos = ZW_POS[p.zhi] || [1, 1];
+        const cls = ['zw-cell'];
+        if (p.is_ming) cls.push('is-ming');
+        else if (trineZhis.has(p.zhi)) cls.push('is-trine');
+
+        const majors = (p.major_stars || []).map((s) => {
+          const h = starToHua[s.name];
+          const hHtml = h ? `<span class="zw-hua ${h[1]}">${h[0]}</span>` : '';
+          const b = shortBright(s.brightness);
+          const bHtml = b ? `<span class="zw-bright">${b}</span>` : '';
+          const col = ZIWEI_SERIES.has(s.name) ? '#fde047' : '#93c5fd';
+          return `<span class="zw-major" style="color:${col};">${s.name}${bHtml}${hHtml}</span>`;
+        });
+        if (!majors.length && (p.borrowed_stars || []).length) {
+          (p.borrowed_stars || []).slice(0, 2).forEach((s) => {
+            majors.push(`<span class="zw-minor">借${s.name}</span>`);
+          });
+        }
+        const minors = (p.minor_stars || [])
+          .filter((s) => s.category === '吉' || s.category === '煞')
+          .slice(0, 3)
+          .map((s) => {
+            const h = starToHua[s.name];
+            const hHtml = h ? `<span class="zw-hua ${h[1]}">${h[0]}</span>` : '';
+            const c = s.category === '煞' ? 'sha' : 'ji';
+            return `<span class="zw-minor ${c}">${s.name}${hHtml}</span>`;
+          });
+        const dx = p.da_xian ? `${p.da_xian.start}-${p.da_xian.end}` : '';
+        const badges = [
+          p.is_ming ? '<span class="zw-badge">命</span>' : '',
+          p.is_shen ? '<span class="zw-badge" style="background:#0284c7">身</span>' : '',
+        ].join('');
+
+        return `<div class="${cls.join(' ')}" style="grid-column:${pos[0]};grid-row:${pos[1]};">
+          <div class="zw-head"><span class="zw-pname">${p.name || ''}</span><span class="zw-gz">${p.gan || ''}${p.zhi || ''}</span></div>
+          <div class="zw-stars">${majors.join('')}${minors.join('')}</div>
+          <div class="zw-foot"><span>${dx}</span><span>${badges}</span></div>
+        </div>`;
+      }).join('');
+
+      const sihuaHtml = Object.entries(sihua).map(([k, v]) => {
+        const hm = ZW_HUA_MAP[k] || [k, 'lu'];
+        return `<span><span class="zw-hua ${hm[1]}">${hm[0]}</span>${v}</span>`;
+      }).join('');
+
+      const centerHtml = `<div class="zw-center">
+        <div class="zw-title">✨ 传统文化星象图鉴</div>
+        <div class="zw-user">${zw.user || '观众'} · ${zw.dimension || '格局总评'}</div>
+        <div class="zw-meta">${summary.birth_str || ''}<br/>${summary.lunar_str || ''}<br/><b>${summary.wuxing_ju || ''}</b> · 命宫 ${summary.ming_stars || ''}</div>
+        <div class="zw-sihua-row">${sihuaHtml}</div>
+      </div>`;
+
+      ziweiGrid.innerHTML = cellsHtml + centerHtml;
+      const interpText = (zw.site_interpretation || '').trim().replace(/^>\s*/gm, '');
+      if (interpText) {
+        ziweiInterp.innerHTML = `<b>📜 性格与趋势参考：</b>${interpText.replace(/</g, '&lt;')}`;
+        ziweiInterp.style.display = 'block';
+        ziweiInterp.scrollTop = 0;
+      } else {
+        ziweiInterp.style.display = 'none';
+      }
+      ziweiPanel.classList.add('show');
+      bubbleWrap.classList.add('compact');
+      ziweiVisible = true;
+      currentX = 36;
+      applyMoverTransform(currentX, 0.55);
+    }
+
+    function hideZiweiChart() {
+      if (ziweiHideTimer) { clearTimeout(ziweiHideTimer); ziweiHideTimer = null; }
+      ziweiPanel.classList.remove('show');
+      bubbleWrap.classList.remove('compact');
+      if (ziweiVisible) {
+        ziweiVisible = false;
+        currentX = 0;
+        applyMoverTransform(0, 0.6);
+      }
+    }
+    let isMutedPreview = new URLSearchParams(location.search).get('muted') === '1';
+    if (isMutedPreview) {
+      ttsAudio.muted = true;
+    }
+
+    // Autonomous screen roaming (来回小跑 + 长时间发呆自动打盹)
+    let roamEnabled = true;
+    let currentX = 0; // vw offset in [-26, +26]
+    let roamTimer = null;
+    let arriveTimer = null;
+    let isRoamingMove = false;
+    let lastInteractionAt = Date.now();
+
+    function anchorBubbleAbovePet() {
+      const vh = Math.max(window.innerHeight, 1);
+      const petH = petMover.offsetHeight || Math.min(vh * 0.48, window.innerWidth * 0.32);
+      const petScale = ziweiVisible ? 0.78 : 1;
+      // Character hair/ahoge top sits at ~83% of the 16:9 video frame height; keep a fixed 8px gap
+      const headTopFromBottomPx = petH * petScale * 0.83;
+      const gapPx = 8;
+      const maxBottomPx = Math.max(40, vh - 120);
+      const bottomPx = Math.min(maxBottomPx, Math.round(headTopFromBottomPx + gapPx));
+      bubbleWrap.style.bottom = `${bottomPx}px`;
+    }
+
+    function applyMoverTransform(xVw, durationSec) {
+      petMover.style.transition = durationSec > 0 ? `transform ${durationSec.toFixed(2)}s ease-out` : 'none';
+      const petScale = ziweiVisible ? 0.78 : 1;
+      petMover.style.transform = `translateX(${xVw.toFixed(2)}vw) scale(${petScale})`;
+      anchorBubbleAbovePet();
+      if (ziweiVisible) {
+        bubbleWrap.style.transform = 'none';
+        return;
+      }
+      const vw = Math.max(window.innerWidth, 1);
+      const wrapW = bubbleWrap.offsetWidth || Math.min(460, vw * 0.68);
+      const maxShiftPx = Math.max(0, (vw - wrapW) / 2 - 12);
+      const desiredShiftPx = (xVw * 0.45 / 100) * vw;
+      const clampedShiftPx = Math.max(-maxShiftPx, Math.min(maxShiftPx, desiredShiftPx));
+      bubbleWrap.style.transform = `translateX(calc(-50% + ${clampedShiftPx.toFixed(1)}px))`;
+    }
+    window.addEventListener('resize', () => applyMoverTransform(currentX, 0));
+    anchorBubbleAbovePet();
+
+    function stopRoamingNow(resetToCenter = false) {
+      if (roamTimer) { clearTimeout(roamTimer); roamTimer = null; }
+      if (arriveTimer) { clearTimeout(arriveTimer); arriveTimer = null; }
+      if (isRoamingMove) {
+        const m = new DOMMatrixReadOnly(getComputedStyle(petMover).transform);
+        currentX = (m.m41 / Math.max(window.innerWidth, 1)) * 100;
+        isRoamingMove = false;
+      }
+      if (resetToCenter) currentX = 0;
+      applyMoverTransform(currentX, resetToCenter ? 0.5 : 0);
+    }
+
+    function runToSpot(forcedDir = null) {
+      if (isPlaying || ziweiVisible) return;
+      let targetX;
+      if (forcedDir === 'left') {
+        targetX = Math.max(-26, currentX - 24);
+        if (Math.abs(targetX - currentX) < 8) targetX = -26;
+      } else if (forcedDir === 'right') {
+        targetX = Math.min(26, currentX + 24);
+        if (Math.abs(targetX - currentX) < 8) targetX = 26;
+      } else {
+        targetX = (Math.random() * 52) - 26;
+        if (Math.abs(targetX - currentX) < 14) {
+          targetX = currentX > 0 ? -22 : 22;
+        }
+      }
+      const dist = Math.abs(targetX - currentX);
+      if (dist < 2) {
+        setPetState(forcedDir === 'left' ? 'run_left' : 'run_right');
+        arriveTimer = setTimeout(() => { if (!isPlaying) setPetState('idle'); }, 2200);
+        return;
+      }
+      const dur = Math.max(1.6, Math.min(3.8, dist / 10));
+      const runState = targetX < currentX ? 'run_left' : 'run_right';
+
+      isRoamingMove = true;
+      setPetState(runState);
+      applyMoverTransform(targetX, dur);
+
+      arriveTimer = setTimeout(() => {
+        currentX = targetX;
+        isRoamingMove = false;
+        applyMoverTransform(currentX, 0);
+        if (!isPlaying) {
+          setPetState('idle');
+          scheduleNextRoam();
+        }
+      }, dur * 1000 + 80);
+    }
+
+    function runBackAndForth() {
+      if (isPlaying) return;
+      const firstX = currentX >= 0 ? -24 : 24;
+      const secondX = -firstX;
+      const dur1 = Math.max(1.5, Math.min(3.2, Math.abs(firstX - currentX) / 11));
+      const dur2 = Math.max(2.0, Math.min(4.0, Math.abs(secondX - firstX) / 11));
+
+      isRoamingMove = true;
+      setPetState(firstX < currentX ? 'run_left' : 'run_right');
+      applyMoverTransform(firstX, dur1);
+
+      arriveTimer = setTimeout(() => {
+        currentX = firstX;
+        if (isPlaying) return;
+        setPetState(secondX < currentX ? 'run_left' : 'run_right');
+        applyMoverTransform(secondX, dur2);
+        arriveTimer = setTimeout(() => {
+          currentX = secondX;
+          isRoamingMove = false;
+          applyMoverTransform(currentX, 0);
+          if (!isPlaying) {
+            setPetState('idle');
+            scheduleNextRoam();
+          }
+        }, dur2 * 1000 + 80);
+      }, dur1 * 1000 + 80);
+    }
+
+    function scheduleNextRoam(delayMs) {
+      if (roamTimer) clearTimeout(roamTimer);
+      if (!roamEnabled || isPlaying || ziweiVisible) return;
+      const wait = delayMs ?? (8000 + Math.random() * 7000);
+      roamTimer = setTimeout(() => {
+        if (!roamEnabled || isPlaying) return;
+        const quietSec = (Date.now() - lastInteractionAt) / 1000;
+        if (quietSec > 45 && Math.random() < 0.35) {
+          setPetState('sleepy');
+          arriveTimer = setTimeout(() => {
+            if (!isPlaying) setPetState('idle');
+            scheduleNextRoam();
+          }, 5500);
+          return;
+        }
+        const r = Math.random();
+        if (r < 0.32) {
+          const idlePool = ['lookaround', 'stretch', 'spin', 'wave'];
+          const idleAct = idlePool[Math.floor(Math.random() * idlePool.length)];
+          setPetState(idleAct);
+          arriveTimer = setTimeout(() => {
+            if (!isPlaying) setPetState('idle');
+            scheduleNextRoam();
+          }, 5200);
+          return;
+        }
+        runToSpot();
+      }, wait);
+    }
+
+    window.addEventListener('message', (ev) => {
+      if (ev.data && ev.data.type === 'set_muted') {
+        isMutedPreview = !!ev.data.muted;
+        ttsAudio.muted = isMutedPreview;
+        if (!isMutedPreview) {
+          audioHint.style.display = 'none';
+          ttsAudio.play().catch(() => {});
+        }
+      } else if (ev.data && ev.data.type === 'set_roam') {
+        roamEnabled = !!ev.data.enabled;
+        if (!roamEnabled) {
+          stopRoamingNow(true);
+          if (!isPlaying) setPetState('idle');
+        } else {
+          scheduleNextRoam(2500);
+        }
+      }
+    });
+
+    let ws = null;
+    let playQueue = [];
+    let isPlaying = false;
+    let hideTimer = null;
+
+    function setPetState(state) {
+      const target = videos[state] || videos.idle;
+      const targetReady = target && target.readyState >= 2;
+      const fallbackVideo = videos.idle && videos.idle.readyState >= 2 ? videos.idle : null;
+      const activeEl = targetReady ? target : (fallbackVideo || fallbackImg);
+      [fallbackImg, ...Object.values(videos)].forEach((el) => {
+        if (el === activeEl) {
+          el.classList.add('active');
+        } else {
+          el.classList.remove('active');
+        }
+      });
+    }
+    Object.values(videos).forEach((el) => {
+      el.addEventListener('canplay', () => setPetState('idle'), { once: true });
+    });
+
+    function unlockAudio() {
+      ttsAudio.play().catch(() => {});
+      audioHint.style.display = 'none';
+    }
+
+    let typeTimer = null;
+    function typeWriter(text) {
+      if (typeTimer) clearInterval(typeTimer);
+      replyBox.textContent = '';
+      let i = 0;
+      typeTimer = setInterval(() => {
+        replyBox.textContent = text.slice(0, ++i);
+        if (i >= text.length) {
+          clearInterval(typeTimer);
+          typeTimer = null;
+        }
+      }, 38);
+    }
+
+    async function processQueue() {
+      if (isPlaying || playQueue.length === 0) return;
+      isPlaying = true;
+      lastInteractionAt = Date.now();
+      stopRoamingNow(false);
+      const item = playQueue.shift();
+
+      if (hideTimer) clearTimeout(hideTimer);
+      danmuTag.className = 'danmu-tag' + (item.kind === 'gift' ? ' gift' : item.kind === 'ziwei' ? ' ziwei' : '');
+      if (item.kind === 'gift') {
+        danmuTag.textContent = `🎁 ${item.user} 送出 ${item.danmu}`;
+      } else if (item.kind === 'like') {
+        danmuTag.textContent = `❤️ ${item.user} 点了好多赞`;
+      } else if (item.kind === 'ziwei') {
+        danmuTag.textContent = `✨ ${item.user} 趣味星盘体验：${item.danmu}`;
+      } else {
+        danmuTag.textContent = `💬 ${item.user}：${item.danmu}`;
+      }
+
+      if (item.ziwei) {
+        renderZiweiChart(item.ziwei);
+      } else if (ziweiVisible) {
+        hideZiweiChart();
+      }
+
+      bubbleWrap.classList.add('show');
+      typeWriter(item.reply);
+      setPetState(item.state || 'talk');
+
+      ttsAudio.src = item.audio_url;
+      ttsAudio.onended = () => finishItem();
+      ttsAudio.onerror = () => setTimeout(finishItem, 2500);
+
+      try {
+        await ttsAudio.play();
+        audioHint.style.display = 'none';
+      } catch (e) {
+        if (!isMutedPreview) audioHint.style.display = 'block';
+        setTimeout(finishItem, Math.max(2500, item.reply.length * 180));
+      }
+    }
+
+    function finishItem() {
+      isPlaying = false;
+      if (playQueue.length > 0) {
+        processQueue();
+        return;
+      }
+      setPetState('idle');
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'playback_done' }));
+      }
+      hideTimer = setTimeout(() => {
+        if (!isPlaying) bubbleWrap.classList.remove('show');
+      }, 3500);
+      if (ziweiVisible) {
+        ziweiHideTimer = setTimeout(() => {
+          if (!isPlaying) {
+            hideZiweiChart();
+            scheduleNextRoam(4000);
+          }
+        }, 8500);
+      } else {
+        scheduleNextRoam(5000);
+      }
+    }
+
+    function connectWS() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${location.host}/ws`);
+      ws.onmessage = (ev) => {
+        const data = JSON.parse(ev.data);
+        if (data.type === 'state') {
+          if (!isPlaying) {
+            lastInteractionAt = Date.now();
+            if (data.state === 'run') {
+              stopRoamingNow(false);
+              runBackAndForth();
+            } else if (data.state === 'run_left') {
+              stopRoamingNow(false);
+              runToSpot('left');
+            } else if (data.state === 'run_right') {
+              stopRoamingNow(false);
+              runToSpot('right');
+            } else {
+              stopRoamingNow(false);
+              setPetState(data.state);
+              if (data.state === 'idle') scheduleNextRoam(6000);
+            }
+          }
+        } else if (data.type === 'roam') {
+          roamEnabled = !!data.enabled;
+          if (!roamEnabled) {
+            stopRoamingNow(true);
+            if (!isPlaying) setPetState('idle');
+          } else {
+            scheduleNextRoam(2500);
+          }
+        } else if (data.type === 'ziwei_thinking') {
+          showZiweiThinking(data.user, data.danmu, data.dimension);
+        } else if (data.type === 'ziwei_thinking_done') {
+          if (!isPlaying) {
+            setPetState('idle');
+            bubbleWrap.classList.remove('show');
+            scheduleNextRoam(3000);
+          }
+        } else if (data.type === 'ziwei_clear') {
+          hideZiweiChart();
+          if (!isPlaying) scheduleNextRoam(3000);
+        } else if (data.type === 'speak') {
+          playQueue.push(data);
+          processQueue();
+        }
+      };
+      ws.onclose = () => setTimeout(connectWS, 2000);
+    }
+
+    connectWS();
+    scheduleNextRoam(5000);
+  </script>
+</body>
+</html>

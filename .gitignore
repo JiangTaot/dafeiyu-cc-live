@@ -1,0 +1,28 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Secrets & local personal config
+.env
+*.env
+!.env.example
+app/config.json
+启动本地测试.bat
+
+# Runtime cache & logs
+logs/
+app/audio_cache/
+
+# Heavy local binaries / installers / references / experiments
+livehime/
+tools/installers/
+参考/
+scripts/comfy_experiments/
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

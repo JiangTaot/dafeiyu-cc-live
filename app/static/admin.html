@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>C.C. 直播间 · 本地测试中控台</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    }
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 20px;
+    }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 16px;
+      padding: 20px;
+    }
+    h1 { margin: 0 0 8px; font-size: 22px; color: #a3e635; }
+    h2 { margin: 0 0 14px; font-size: 16px; color: #cbd5e1; }
+    .sub { color: #94a3b8; font-size: 13px; margin-bottom: 18px; }
+    .row { display: flex; gap: 10px; margin-bottom: 12px; align-items: center; }
+    input, select {
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 14px;
+      outline: none;
+    }
+    input:focus, select:focus { border-color: #84cc16; }
+    .grow { flex: 1; }
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #0f172a;
+      background: #84cc16;
+      transition: transform 0.1s, opacity 0.2s;
+    }
+    button:hover { opacity: 0.9; }
+    button:active { transform: scale(0.98); }
+    button.sec { background: #38bdf8; }
+    button.gift { background: #facc15; }
+    button.like { background: #fb7185; color: #fff; }
+    button.ghost { background: #334155; color: #e2e8f0; }
+    .stage-box {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid #475569;
+      background: radial-gradient(circle at center, #1e293b 0%, #090d16 100%);
+    }
+    iframe { width: 100%; height: 100%; border: none; }
+    .logs {
+      max-height: 280px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .log-item {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: #334155;
+      color: #a3e635;
+      margin-right: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>🍕 C.C. 直播间 · 本地测试中控台</h1>
+      <div class="sub">
+        OBS 浏览器源地址：<code>http://127.0.0.1:8788/</code>（透明背景） · 当前状态：<span id="statusText">连接中...</span>
+      </div>
+
+      <h2>💬 模拟观众弹幕 / 互动</h2>
+      <div class="row">
+        <input id="userInput" style="width: 130px;" value="鲁路修" placeholder="观众昵称" />
+        <input id="danmuInput" class="grow" placeholder="输入测试弹幕，例如：C.C. 今天想吃什么披萨？" onkeydown="if(event.key==='Enter')sendDanmu()" />
+        <button onclick="sendDanmu()">发送弹幕</button>
+      </div>
+      <div class="row" style="flex-wrap: wrap;">
+        <button class="ghost" onclick="quickDanmu('今天心情怎么样呀？')">快捷：问心情</button>
+        <button class="ghost" onclick="quickDanmu('C.C. 快给我一个 Geass！')">快捷：要 Geass</button>
+        <button class="sec" onclick="quickDanmu('1996年8月20日下午3点 男 看看事业')">🔮 测试紫微排盘</button>
+        <button class="ghost" onclick="clearZiwei()">✖ 收起命盘</button>
+        <button class="gift" onclick="sendEvent('gift', '特大号芝士披萨')">🎁 模拟送披萨</button>
+        <button class="like" onclick="sendEvent('like', '疯狂点赞')">❤️ 模拟点赞</button>
+      </div>
+
+      <h2>🎭 手动切换形象动作</h2>
+      <div class="row" style="flex-wrap: wrap;">
+        <button class="sec" onclick="setState('idle')">① 待机</button>
+        <button class="sec" onclick="setState('talk')">② 说话</button>
+        <button class="sec" onclick="setState('happy')">③ 开心</button>
+        <button class="sec" onclick="setState('run')">④ 来回跑</button>
+        <button class="sec" onclick="setState('pizza')">⑤ 吃披萨</button>
+        <button class="sec" onclick="setState('sigh')">⑥ 叹气</button>
+        <button class="sec" onclick="setState('smug')">⑦ 坏笑</button>
+        <button class="sec" onclick="setState('sleepy')">⑧ 打盹</button>
+        <button class="sec" onclick="setState('think')">⑨ 托腮思考</button>
+        <button class="sec" onclick="setState('stretch')">⑩ 伸懒腰</button>
+        <button class="sec" onclick="setState('lookaround')">⑪ 东张西望</button>
+        <button class="sec" onclick="setState('tsundere')">⑫ 傲娇生气</button>
+        <button class="sec" onclick="setState('shy')">⑬ 害羞惊讶</button>
+        <button class="sec" onclick="setState('scared')">⑭ 吓一跳</button>
+        <button class="sec" onclick="setState('dance')">⑮ 摇摆舞</button>
+        <button class="sec" onclick="setState('wave')">⑯ 挥手致意</button>
+        <button class="sec" onclick="setState('bow')">⑰ 优雅致谢</button>
+        <button class="sec" onclick="setState('giggle')">⑱ 捂袖轻笑</button>
+        <button class="sec" onclick="setState('jump')">⑲ 雀跃欢呼</button>
+        <button class="sec" onclick="setState('dizzy')">⑳ 眩晕扶额</button>
+        <button class="sec" onclick="setState('spin')">㉑ 轻盈转圈</button>
+      </div>
+
+      <h2>📺 接入真实 B站直播间弹幕</h2>
+      <div class="row">
+        <input id="biliRoomInput" class="grow" placeholder="输入你的 B站直播间房间号（纯数字）" />
+        <button onclick="connectBili()">连接直播间</button>
+        <button class="ghost" onclick="disconnectBili()">断开</button>
+      </div>
+      <div class="sub" id="biliStatusText" style="margin-bottom: 14px;">B站弹幕：未连接</div>
+
+      <h2>⚙️ 大脑、语音与星盘合规护栏</h2>
+      <div class="row" style="flex-wrap: wrap;">
+        <label>AI 大脑：</label>
+        <select id="llmSelect" onchange="saveSettings()">
+          <option value="deepseek">DeepSeek 云端</option>
+          <option value="ollama">Ollama 本地 (11434)</option>
+        </select>
+        <label>语音合成：</label>
+        <select id="ttsSelect" onchange="saveSettings()">
+          <option value="auto">自动 (Qwen3-TTS 优先 → Edge-TTS)</option>
+          <option value="edge_tts">Edge-TTS (极速零显存)</option>
+          <option value="qwen3_tts">本地 Qwen3-TTS (8789)</option>
+        </select>
+      </div>
+      <div class="row" style="flex-wrap: wrap;">
+        <button id="ziweiToggleBtn" class="sec" onclick="toggleZiwei()">✨ 星盘彩蛋：开</button>
+        <label>冷却防刷屏：</label>
+        <select id="ziweiCdSelect" onchange="saveZiweiCd()">
+          <option value="0">0 秒（本地测试）</option>
+          <option value="60">1 分钟</option>
+          <option value="180" selected>3 分钟（B站推荐）</option>
+          <option value="300">5 分钟（稳妥）</option>
+        </select>
+        <span id="ziweiCdHint" style="font-size:12px;color:#94a3b8;">就绪</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap;">
+        <h2 style="margin: 0;">📺 实时舞台预览（同款 OBS 画面）</h2>
+        <div class="row" style="margin: 0;">
+          <button id="roamToggleBtn" class="sec" onclick="toggleRoam()">🏃 自由漫步：开</button>
+          <button id="muteToggleBtn" class="ghost" onclick="togglePreviewMute()">🔇 预览已静音（点击开声）</button>
+        </div>
+      </div>
+      <div class="stage-box">
+        <iframe id="previewFrame" src="/?muted=1&v=21"></iframe>
+      </div>
+      <h2 style="margin-top: 16px;">📜 互动记录</h2>
+      <div class="logs" id="logsBox"></div>
+      <h2 style="margin-top: 16px;">🔮 紫微排盘与用户反馈日志 <span style="font-size:12px;color:#94a3b8;font-weight:400;">(logs/ziwei/)</span></h2>
+      <div class="logs" id="ziweiLogsBox" style="max-height: 220px;"></div>
+    </div>
+  </div>
+
+  <script>
+    async function sendDanmu() {
+      const user = document.getElementById('userInput').value.trim() || '热心观众';
+      const input = document.getElementById('danmuInput');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      await fetch('/api/danmu', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user, text })
+      });
+      refreshStatus();
+    }
+
+    function quickDanmu(text) {
+      document.getElementById('danmuInput').value = text;
+      sendDanmu();
+    }
+
+    async function sendEvent(kind, text) {
+      const user = document.getElementById('userInput').value.trim() || '神秘老板';
+      await fetch('/api/event', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind, user, text })
+      });
+      refreshStatus();
+    }
+
+    async function setState(s) {
+      await fetch('/api/state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state: s })
+      });
+    }
+
+    async function saveSettings() {
+      const llm_provider = document.getElementById('llmSelect').value;
+      const tts_engine = document.getElementById('ttsSelect').value;
+      await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ llm_provider, tts_engine })
+      });
+      refreshStatus();
+    }
+
+    async function connectBili() {
+      const room_id = document.getElementById('biliRoomInput').value.trim();
+      const res = await fetch('/api/bili/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ room_id })
+      });
+      const d = await res.json();
+      if (!d.ok) alert(d.error || '连接失败');
+      refreshStatus();
+    }
+
+    async function disconnectBili() {
+      await fetch('/api/bili/disconnect', { method: 'POST' });
+      refreshStatus();
+    }
+
+    let previewMuted = true;
+    let roamEnabled = true;
+
+    async function toggleRoam() {
+      roamEnabled = !roamEnabled;
+      const btn = document.getElementById('roamToggleBtn');
+      btn.className = roamEnabled ? 'sec' : 'ghost';
+      btn.textContent = roamEnabled ? '🏃 自由漫步：开' : '⏸️ 自由漫步：关';
+      await fetch('/api/roam', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: roamEnabled })
+      });
+    }
+
+    function togglePreviewMute() {
+      previewMuted = !previewMuted;
+      const frame = document.getElementById('previewFrame');
+      const btn = document.getElementById('muteToggleBtn');
+      if (frame && frame.contentWindow) {
+        frame.contentWindow.postMessage({ type: 'set_muted', muted: previewMuted }, '*');
+      }
+      if (previewMuted) {
+        btn.className = 'ghost';
+        btn.textContent = '🔇 预览已静音（点击开声）';
+      } else {
+        btn.className = 'sec';
+        btn.textContent = '🔊 预览有声中（点击静音）';
+      }
+    }
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch('/api/status');
+        const d = await res.json();
+        const roomInput = document.getElementById('biliRoomInput');
+        if (d.bili_room && !roomInput.value && document.activeElement !== roomInput) {
+          roomInput.value = d.bili_room;
+        }
+        document.getElementById('statusText').textContent =
+          `动作=${d.state} | 大脑=${d.llm_provider}${d.has_deepseek_key ? '(已加载Key)' : ''} | 语音=${d.tts_engine}`;
+        document.getElementById('biliStatusText').textContent =
+          d.bili_status === 'connected'
+            ? `B站弹幕：已连接房间 ${d.bili_room} 🟢`
+            : d.bili_status === 'error'
+              ? `B站弹幕：连接出错 (${d.bili_error}) 🔴`
+              : `B站弹幕：${d.bili_status}`;
+        document.getElementById('llmSelect').value = d.llm_provider;
+        document.getElementById('ttsSelect').value = d.tts_engine;
+
+        if (typeof d.ziwei_enabled === 'boolean') {
+          ziweiEnabled = d.ziwei_enabled;
+          const zbtn = document.getElementById('ziweiToggleBtn');
+          zbtn.className = ziweiEnabled ? 'sec' : 'ghost';
+          zbtn.textContent = ziweiEnabled ? '✨ 星盘彩蛋：开' : '🚫 星盘彩蛋：关';
+        }
+        if (typeof d.ziwei_cooldown_sec === 'number') {
+          const zcd = document.getElementById('ziweiCdSelect');
+          if (document.activeElement !== zcd) zcd.value = String(d.ziwei_cooldown_sec);
+        }
+        const zhint = document.getElementById('ziweiCdHint');
+        if (zhint) {
+          zhint.textContent = !d.ziwei_enabled
+            ? '已暂停触发'
+            : (d.ziwei_cd_left > 0 ? `冷却中：剩 ${d.ziwei_cd_left}s` : '可触发');
+        }
+
+        const box = document.getElementById('logsBox');
+        box.innerHTML = d.logs.map(item => `
+          <div class="log-item">
+            <div><span class="badge">${item.time}</span><b>${item.user}</b>: ${item.text}</div>
+            <div style="color:#a3e635; margin-top:4px;">C.C. (${item.tts}): ${item.reply}</div>
+          </div>
+        `).join('');
+      } catch (e) {}
+    }
+
+    let ziweiEnabled = true;
+
+    async function toggleZiwei() {
+      ziweiEnabled = !ziweiEnabled;
+      await fetch('/api/ziwei/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: ziweiEnabled })
+      });
+      refreshStatus();
+    }
+
+    async function saveZiweiCd() {
+      const cooldown_sec = parseInt(document.getElementById('ziweiCdSelect').value, 10) || 0;
+      await fetch('/api/ziwei/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cooldown_sec })
+      });
+      refreshStatus();
+    }
+
+    async function clearZiwei() {
+      await fetch('/api/ziwei/clear', { method: 'POST' });
+    }
+
+    async function markZiweiFeedback(chartId, user, sentiment, text) {
+      await fetch('/api/ziwei/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chart_id: chartId, user, sentiment, feedback: text })
+      });
+      refreshZiweiLogs();
+    }
+
+    function escHtml(s) {
+      return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    async function refreshZiweiLogs() {
+      try {
+        const res = await fetch('/api/ziwei/logs');
+        const d = await res.json();
+        const box = document.getElementById('ziweiLogsBox');
+        if (!d.records || !d.records.length) {
+          box.innerHTML = '<div class="log-item" style="color:#94a3b8;">暂无紫微排盘与反馈记录</div>';
+          return;
+        }
+        box.innerHTML = d.records.map(r => {
+          if (r.type === 'feedback') {
+            const color = r.sentiment === 'positive' ? '#4ade80' : r.sentiment === 'negative' ? '#f87171' : '#38bdf8';
+            return `<div class="log-item" style="border-left: 3px solid ${color};">
+              <div><span class="badge">反馈 ${escHtml(r.time)}</span><b>${escHtml(r.user)}</b> <span style="color:${color};">[${escHtml(r.sentiment)}]</span> (${escHtml(r.source)})</div>
+              <div style="margin-top:4px;">${escHtml(r.feedback)}</div>
+            </div>`;
+          }
+          const cid = escHtml(r.chart_id);
+          const u = escHtml(r.user);
+          return `<div class="log-item" style="border-left: 3px solid #a855f7;">
+            <div><span class="badge">${escHtml(r.time)}</span><b>${u}</b> · ${escHtml(r.birth_str)} · <span style="color:#d8b4fe;">${escHtml(r.wuxing_ju)} / ${escHtml(r.ming_stars)}</span></div>
+            <div style="color:#a3e635; margin-top:4px;">C.C.：${escHtml(r.cc_reply)}</div>
+            <div style="margin-top:6px; display:flex; gap:6px;">
+              <button class="ghost" style="padding:3px 8px; font-size:12px;" onclick="markZiweiFeedback('${cid}','${u}','positive','手动标记：反馈准')">👍 记为准确</button>
+              <button class="ghost" style="padding:3px 8px; font-size:12px;" onclick="markZiweiFeedback('${cid}','${u}','negative','手动标记：反馈不准')">👎 记为不准</button>
+            </div>
+          </div>`;
+        }).join('');
+      } catch (e) {}
+    }
+
+    refreshStatus();
+    refreshZiweiLogs();
+    setInterval(refreshStatus, 1500);
+    setInterval(refreshZiweiLogs, 3000);
+  </script>
+</body>
+</html>
